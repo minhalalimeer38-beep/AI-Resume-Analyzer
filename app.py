@@ -84,11 +84,13 @@ def build_schema(has_job_desc: bool) -> str:
     {{"name": "Structure & Formatting", "score": <0-100>, "note": "<max 12 words>"}},
     {{"name": "{role_match_name}", "score": <0-100>, "note": "<max 12 words>"}}
   ],
-  "strengths": ["<short concrete strength>", "... 3 to 4 total"],
+  "strengths": ["<short concrete strength 1>", "<short concrete strength 2>", "<short concrete strength 3>"],
   "improvements": [
-    {{"issue": "<what's wrong, short>", "suggestion": "<concrete fix, short>", "severity": "high|medium|low"}}
+    {{"issue": "<what is wrong, short>", "suggestion": "<concrete fix, short>", "severity": "high"}},
+    {{"issue": "<what is wrong, short>", "suggestion": "<concrete fix, short>", "severity": "medium"}},
+    {{"issue": "<what is wrong, short>", "suggestion": "<concrete fix, short>", "severity": "low"}}
   ],
-  "missing_keywords": ["<term>", "... only if a job description was given, else empty array"]
+  "missing_keywords": ["<term1>", "<term2>"]
 }}"""
 
 
@@ -111,13 +113,30 @@ Keep every field concise. Be specific and concrete, never generic filler."""
     model = genai.GenerativeModel(
         "gemini-3.5-flash",
         system_instruction=system_prompt,
-        generation_config={"response_mime_type": "application/json"},
+        generation_config={
+            "response_mime_type": "application/json",
+            "temperature": 0.4,
+            "max_output_tokens": 2048,
+        },
     )
     response = model.generate_content(user_content)
 
     raw = response.text.strip()
     raw = raw.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-    return json.loads(raw)
+
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        # Fallback: pull out the outermost { ... } block in case there's stray text around it
+        start = raw.find("{")
+        end = raw.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            try:
+                return json.loads(raw[start:end + 1])
+            except json.JSONDecodeError:
+                pass
+        # Still failed — surface the raw text so we can see what actually came back
+        raise ValueError(f"RAW_RESPONSE::{raw}")
 
 
 def score_color(score: int) -> str:
@@ -132,18 +151,33 @@ def score_color(score: int) -> str:
 
 with st.sidebar:
     st.subheader("Setup")
-    default_key = os.environ.get("GEMINI_API_KEY", "")
-    if not default_key:
+
+    # Look for a server-side key (local .env or Streamlit Cloud Secrets) but
+    # never put it in the visible input — the box's reveal icon would expose it.
+    server_key = os.environ.get("GEMINI_API_KEY", "")
+    if not server_key:
         try:
-            default_key = st.secrets.get("GEMINI_API_KEY", "")
+            server_key = st.secrets.get("GEMINI_API_KEY", "")
         except Exception:
-            default_key = ""
-    api_key_input = st.text_input(
-        "Gemini API key",
-        value=default_key,
-        type="password",
-        help="Get a free one at aistudio.google.com/api-keys. Locally, set it in a .env file. On Streamlit Cloud, set it in the app's Secrets settings.",
-    )
+            server_key = ""
+
+    if server_key:
+        st.success("Using the built-in API key for this app.")
+        user_key_input = st.text_input(
+            "Or use your own Gemini API key instead (optional)",
+            value="",
+            type="password",
+            help="Leave blank to use the app's built-in key.",
+        )
+        api_key_input = user_key_input.strip() or server_key
+    else:
+        api_key_input = st.text_input(
+            "Gemini API key",
+            value="",
+            type="password",
+            help="Get a free one at aistudio.google.com/api-keys.",
+        )
+
     st.caption("Your key stays local to this session — it isn't stored anywhere.")
 
 
@@ -189,8 +223,14 @@ with col2:
                 try:
                     data = review_resume(api_key_input, resume_text, job_desc)
                     st.session_state["result"] = data
-                except json.JSONDecodeError:
-                    st.error("The reviewer's response couldn't be parsed. Try again.")
+                except ValueError as e:
+                    msg = str(e)
+                    if msg.startswith("RAW_RESPONSE::"):
+                        st.error("The reviewer's response couldn't be parsed. Here's what came back — try again:")
+                        with st.expander("Show raw response (for debugging)"):
+                            st.code(msg.replace("RAW_RESPONSE::", "", 1))
+                    else:
+                        st.error(f"Something went wrong: {e}")
                 except Exception as e:
                     st.error(f"Something went wrong: {e}")
 
