@@ -30,34 +30,12 @@ Built with **Python**, **Streamlit**, and the **Google Gemini API**.
 ### 1. Clone and install
 
 ```bash
-git clone https://github.com/<your-username>/review-desk.git
-cd review-desk
 pip install -r requirements.txt
 ```
 
 ### 2. Add your API key
 
 Get a free Gemini API key at [aistudio.google.com/api-keys](https://aistudio.google.com/api-keys).
-
-Copy the example env file and add your key:
-
-```bash
-cp .env.example .env
-```
-
-Edit `.env`:
-
-```
-GEMINI_API_KEY=your-key-here
-```
-
-### 3. Run
-
-```bash
-streamlit run app.py
-```
-
-The app opens at `http://localhost:8501`.
 
 ## Deploying
 
@@ -77,8 +55,6 @@ This app is ready for [Streamlit Community Cloud](https://streamlit.io/cloud):
 review-desk/
 ├── app.py                        # Main Streamlit app
 ├── requirements.txt              # Python dependencies
-├── .env.example                  # Template for local env vars
-├── .streamlit/secrets.toml.example  # Template for cloud secrets
 └── .gitignore
 ```
 
